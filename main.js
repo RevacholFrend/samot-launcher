@@ -982,7 +982,14 @@ ipcMain.handle('update:download-and-run', async (event, url, expectedSha256) => 
   }
   const statusFile = UPDATE_STATUS_FILE();
   try { fs.unlinkSync(statusFile); } catch {}
-  const helper = path.join(__dirname, 'tools', 'apply-update.ps1');
+  const helperSrc = path.join(__dirname, 'tools', 'apply-update.ps1');
+  const helper = path.join(app.getPath('temp'), 'samot-apply-update.ps1');
+  try {
+    fs.copyFileSync(helperSrc, helper);
+  } catch (e) {
+    // fallback: читаем из asar вручную
+    fs.writeFileSync(helper, fs.readFileSync(helperSrc));
+  }
   const ps = spawn('powershell.exe', [
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
     '-File', helper,
