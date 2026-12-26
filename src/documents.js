@@ -3,6 +3,13 @@
 // и для «Правовой информации» в Настройках клиента.
 'use strict';
 
+function __samotDocLang(){
+  try{const p=localStorage.getItem('samot_admin_lang')||localStorage.getItem('samot_lang_pref')||'system';
+    if(p==='en') return 'en'; if(p==='ru') return 'ru';
+    const l=(navigator.languages&&navigator.languages[0])||navigator.language||'ru';
+    return String(l).toLowerCase().startsWith('ru')?'ru':'en';
+  }catch{return 'ru';}
+}
 window.SAMOT_DOCS = {
   player: {
     agreement: `<p><b>1. Термины.</b> «Приложение» — SAMOT Launcher; «Сервис» — приложение и связанная инфраструктура (аккаунт, серверы, сеть распространения контента); «Вы» — пользователь; «Мы» — команда разработчиков SAMOT.</p>
@@ -151,7 +158,8 @@ window.SAMOT_DOCS = {
 
 window.SAMOT_DOCS_FILL = function fillLegalDocs() {
   const admin = window.SAMOT_DOCS_ADMIN === true;
-  const docs = admin ? window.SAMOT_DOCS.admin : window.SAMOT_DOCS.player;
+  const en = __samotDocLang()==='en';
+  const docs = admin ? (en && window.SAMOT_DOCS.admin_en ? window.SAMOT_DOCS.admin_en : window.SAMOT_DOCS.admin) : (en && window.SAMOT_DOCS.player_en ? window.SAMOT_DOCS.player_en : window.SAMOT_DOCS.player);
   const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
   // согласие при входе
   set('consent-agreement', docs.agreement);
