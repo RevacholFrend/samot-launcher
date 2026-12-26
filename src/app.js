@@ -1716,6 +1716,20 @@ async function checkForLauncherUpdate() {
   } catch { /* офлайн или таблица недоступна — молчим */ }
 }
 
+// Показываем результат обновления после автоматического перезапуска
+async function showUpdateResult() {
+  try {
+    const st = await window.launcher?.getUpdateStatus?.();
+    if (!st) return;
+    await window.launcher?.clearUpdateStatus?.();
+    if (st.stage === 'done') {
+      toast('✅ ' + (st.message || 'Обновление успешно установлено.'));
+    } else if (st.stage === 'failed') {
+      toast('⚠️ ' + (st.message || 'Не удалось завершить обновление.'), true);
+    }
+  } catch { /* не критично */ }
+}
+
 $('#btn-update-later')?.addEventListener('click', () => {
   $('#update-banner')?.classList.add('hidden');
 });
@@ -1728,12 +1742,16 @@ $('#btn-update-now')?.addEventListener('click', async () => {
   btn.textContent = 'Скачиваем…';
 
   const onProgress = (p) => {
-    if (p && p.total > 0) btn.textContent = 'Скачиваем… ' + Math.floor((p.received / p.total) * 100) + '%';
+    if (!p) return;
+    const pct = p.percent != null ? p.percent : (p.total > 0 ? Math.floor((p.received / p.total) * 100) : null);
+    btn.textContent = 'Скачиваем…' + (pct != null ? ' ' + pct + '%' : '');
   };
   const off = window.launcher?.onUpdateProgress ? window.launcher.onUpdateProgress(onProgress) : null;
 
   try {
     if (window.launcher?.downloadAndRunUpdate) {
+      btn.textContent = 'Запуск установки…';
+      toast('Обновление скачано. Приложение закроется, установится новая версия и откроется снова.');
       await window.launcher.downloadAndRunUpdate(info.url, info.sha256);
       btn.textContent = 'Устанавливаем…';
     } else {
@@ -2250,6 +2268,7 @@ async function initSettingsPanel() {
 
   try {
     $('#tb-version').textContent = 'v' + CFG.LAUNCHER_VERSION;
+    showUpdateResult();
     splashStep('Запускаем…', 8);
 
     // 1) Если пришли по Google OAuth — доигрываем PKCE

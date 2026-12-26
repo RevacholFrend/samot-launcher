@@ -55,6 +55,8 @@ contextBridge.exposeInMainWorld('launcher', {
     ipcRenderer.on('update:progress', listener);
     return () => ipcRenderer.removeListener('update:progress', listener);
   },
+  getUpdateStatus: () => ipcRenderer.invoke('update:get-status'),
+  clearUpdateStatus: () => ipcRenderer.invoke('update:clear-status'),
 
   // безопасное хранилище сессии (через safeStorage на стороне main)
   sessionRead: (key) => ipcRenderer.invoke('auth:session-read', key),
