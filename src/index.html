@@ -127,9 +127,9 @@
         <img src="../assets/logoClient.svg" alt="" class="side-home-icon" />
         <span>Главная</span>
       </button>
-      <button class="side-home-btn" id="btn-store" title="Магазин проектов">
-        <span class="side-home-icon" style="display:grid;place-items:center;font-size:18px">🛒</span>
-        <span>Магазин</span>
+      <button class="side-home-btn" id="btn-store" title="Каталог проектов">
+        <span class="side-home-icon" style="display:grid;place-items:center;font-size:18px">📦</span>
+        <span>Каталог</span>
       </button>
 
       <div class="side-title" data-i18n="projects">Мои проекты</div>
@@ -177,11 +177,11 @@
           <p class="news-empty hidden" id="home-news-empty">Новостей пока нет.</p>
         </div>
       </div>
-      <!-- Сторона «Магазин» -->
+      <!-- Сторона «Каталог» -->
       <div id="main-pane-store" class="store-view hidden">
         <div class="store-head">
           <div>
-            <h2>🛒 Магазин проектов</h2>
+            <h2>📦 Каталог проектов</h2>
             <p class="page-sub" style="margin-top:4px">Все опубликованные игры и программы. Добавьте проект к себе — и он появится в левой панели.</p>
           </div>
           <div class="store-controls">
@@ -500,6 +500,14 @@
         <button class="btn btn-primary" id="warning-modal-close">Понятно</button>
       </div>
     </div>
+  </div>
+
+  <div class="context-menu hidden" id="project-context-menu" role="menu">
+    <button type="button" class="context-menu-item" data-act="open" data-i18n="ctx_open">Открыть</button>
+    <button type="button" class="context-menu-item" data-act="reveal" data-i18n="ctx_reveal">Открыть папку</button>
+    <div class="context-menu-sep"></div>
+    <button type="button" class="context-menu-item" data-act="remove-account" data-i18n="ctx_remove_account">Удалить с аккаунта</button>
+    <button type="button" class="context-menu-item danger" data-act="remove-device" data-i18n="ctx_remove_device">Удалить с устройства</button>
   </div>
 
   <div class="toast hidden" id="toast"></div>

@@ -123,6 +123,8 @@ const I18N = {
     downloading: 'Скачивание', play: 'Запустить игру', update_to: 'Обновить до', download: 'Скачать игру',
     quit_title: 'Идёт загрузка', quit_text: 'Файлы игры скачиваются. Если закрыть лаунчер сейчас, загрузка прервётся и придётся начать заново.',
     quit_stay: 'Остаться', quit_anyway: 'Всё равно закрыть',
+    ctx_open: 'Открыть', ctx_reveal: 'Открыть папку', ctx_remove_account: 'Удалить с аккаунта', ctx_remove_device: 'Удалить с устройства',
+    catalog: 'Каталог',
   },
   en: {
     tagline: 'Your world. Your game. Your launcher.',
@@ -143,6 +145,8 @@ const I18N = {
     downloading: 'Downloading', play: 'Launch game', update_to: 'Update to', download: 'Download game',
     quit_title: 'Download in progress', quit_text: 'Game files are being downloaded. If you close the launcher now, the download will be interrupted and start over.',
     quit_stay: 'Stay', quit_anyway: 'Close anyway',
+    ctx_open: 'Open', ctx_reveal: 'Open folder', ctx_remove_account: 'Remove from account', ctx_remove_device: 'Remove from device',
+    catalog: 'Catalog',
   },
 };
 let currentLang = 'ru';
@@ -733,15 +737,8 @@ function renderProjectList() {
   if (!state.myProjects.length) {
     const empty = document.createElement('div');
     empty.className = 'project-empty';
-    empty.textContent = currentLang === 'en' ? 'Open Store to add a project' : 'Добавьте проект в «🛒 Магазине»';
-    const link = document.createElement('button');
-    link.type = 'button';
-    link.className = 'btn btn-ghost btn-sm btn-block';
-    link.style.marginTop = '8px';
-    link.textContent = '🛒 Открыть магазин';
-    link.addEventListener('click', () => { showView('store'); loadStore(); });
+    empty.textContent = currentLang === 'en' ? 'Add a project from the Catalog' : 'Добавьте проект в «📦 Каталоге»';
     wrap.appendChild(empty);
-    wrap.appendChild(link);
     return;
   }
 
@@ -769,22 +766,18 @@ function renderProjectList() {
     btn.appendChild(logo);
     btn.appendChild(meta);
     btn.addEventListener('click', () => selectProject(p.id));
+    btn.addEventListener('contextmenu', (e) => { e.preventDefault(); openProjectContextMenu(e, p); });
+    wrap.appendChild(btn);
     wrap.appendChild(btn);
   }
   paintSidebarProgress();
 }
 
 async function selectProject(id, silent = false) {
-  const proj = state.projects.find((p) => p.id === id) || state.storeProjects.find((p) => Number(p.id) === Number(id));
+  const pid = Number(id);
+  const proj = state.projects.find((p) => p.id === pid);
   if (!proj) return;
-  const pid = proj.id;
-  await ensureInLibrary(pid);
-  state.project = state.projects.find((p) => p.id === pid) || null;
-  if (!state.project) {
-    state.projects = [...state.projects, proj];
-    state.project = proj;
-    syncMyProjects();
-  }
+  state.project = proj;
   localStorage.setItem(SELECTED_KEY, String(pid));
   renderProjectList();
   await reloadCurrentProject();
@@ -856,18 +849,110 @@ async function ensureInLibrary(pid) {
   return true;
 }
 
-async function removeFromLibrary(pid) {
+async function removeFromLibrary(pid, { silent = false, keepSelection = false } = {}) {
   const id = Number(pid);
-  if (DEMO_USER || !state.libraryReady) return;
-  const { error } = await sb.rpc('remove_my_project', { p_project_id: id });
-  if (error) return toast('Не удалось убрать проект: ' + error.message, true);
-  state.libraryIds.delete(id);
-  if (state.project?.id === id) state.project = null;
+  if (DEMO_USER) {
+    state.libraryIds.delete(id);
+  } else {
+    if (!state.libraryReady) return false;
+    const { error } = await sb.rpc('remove_my_project', { p_project_id: id });
+    if (error) { if (!silent) toast('Не удалось убрать проект: ' + error.message, true); return false; }
+    state.libraryIds.delete(id);
+  }
+  const removedCurrent = state.project?.id === id;
   syncMyProjects();
-  if (state.project) await reloadCurrentProject();
-  else { renderGamePanel(); renderProjectPill(); showView('store'); }
-  await loadStore();
-  toast('Проект убран из вашего списка.');
+  await loadStore().catch(() => {});
+  if (removedCurrent && !keepSelection) {
+    const next = state.myProjects[0] || null;
+    if (next) {
+      await selectProject(next.id, true);
+    } else {
+      state.project = null;
+      localStorage.removeItem(SELECTED_KEY);
+      renderGamePanel();
+      renderProjectPill();
+      showView('store');
+    }
+  }
+  if (!silent) toast('Проект убран из вашего списка.');
+  return true;
+}
+
+function getProjectInstall(pid) {
+  const id = Number(pid);
+  return state.installByProject?.[id] || (state.project?.id === id ? state.install : null) || { installed: false };
+}
+
+async function openProjectFolder(pid) {
+  const id = Number(pid);
+  const proj = state.projects.find((p) => p.id === id);
+  if (!proj) return;
+  if (DEMO_USER) return toast('Демо-режим: файлов на диске нет.');
+  const inst = getProjectInstall(id);
+  if (!inst?.installed) return toast('Проект не скачан на этом устройстве.', true);
+  const res = await window.launcher.revealGame(id, proj.slug);
+  if (res && res.ok === false) toast('Не удалось открыть папку: ' + (res.error || 'неизвестная ошибка'), true);
+}
+
+async function removeProjectFromDevice(pid) {
+  const id = Number(pid);
+  const proj = state.projects.find((p) => p.id === id);
+  if (!proj) return;
+  if (DEMO_USER) return toast('Демо-режим: файлов на диске нет.');
+  const inst = getProjectInstall(id);
+  if (!inst?.installed) return toast('Проект не скачан на этом устройстве.', true);
+  const ok = await uiConfirm({
+    title: 'Удалить с устройства',
+    message: 'Удалить скачанные файлы проекта «' + (proj.name || '') + '» с этого устройства? Проект исчезнет из левой панели, но его можно снова скачать из каталога.',
+    okLabel: 'Удалить',
+    danger: true,
+  });
+  if (!ok) return;
+  const res = await window.launcher.uninstallGame(id, proj.slug);
+  if (!res?.ok) { toast('Не удалось удалить: ' + (res?.error || 'неизвестная ошибка'), true); return; }
+  const cleared = { installed: false, version: null, path: null, size: null, downloadedAt: null };
+  if (state.installByProject) state.installByProject[id] = cleared;
+  if (state.project?.id === id) state.install = cleared;
+  await removeFromLibrary(id, { silent: true });
+  if (state.project?.id === id) { renderActionButton(); refreshCurrentInstall(); }
+  toast('Проект удалён с устройства.');
+}
+
+async function removeProjectFromAccount(pid) {
+  const id = Number(pid);
+  const proj = state.projects.find((p) => p.id === id);
+  if (!proj) return;
+  const inst = getProjectInstall(id);
+  const msg = inst?.installed
+    ? 'Убрать проект «' + (proj.name || '') + '» из вашего аккаунта? Он исчезнет из левой панели на всех устройствах, но скачанные файлы на этом устройстве останутся.'
+    : 'Убрать проект «' + (proj.name || '') + '» из вашего списка?';
+  const ok = await uiConfirm({ title: 'Удалить с аккаунта', message: msg, okLabel: 'Убрать', danger: false });
+  if (!ok) return;
+  await removeFromLibrary(id);
+}
+
+function openProjectContextMenu(e, project) {
+  const menu = $('#project-context-menu');
+  if (!menu) return;
+  state.contextProjectId = Number(project.id);
+  const inst = getProjectInstall(project.id);
+  menu.querySelector('[data-act="open"]').disabled = false;
+  menu.querySelector('[data-act="reveal"]').disabled = !inst?.installed;
+  menu.querySelector('[data-act="remove-device"]').disabled = !inst?.installed;
+  menu.querySelector('[data-act="remove-account"]').disabled = false;
+  menu.classList.remove('hidden');
+  const pad = 8;
+  const w = 240;
+  const h = 170;
+  const x = Math.min(e.clientX, window.innerWidth - w - pad);
+  const y = Math.min(e.clientY, window.innerHeight - h - pad);
+  menu.style.left = Math.max(pad, x) + 'px';
+  menu.style.top = Math.max(pad, y) + 'px';
+}
+
+function closeProjectContextMenu() {
+  $('#project-context-menu')?.classList.add('hidden');
+  state.contextProjectId = null;
 }
 
 function storeFallback(sort, search) {
@@ -916,28 +1001,15 @@ function renderStore() {
       '<div class="store-card-top"><div class="store-card-logo">' + logo + '</div>' +
       '<div class="store-card-title"><b>' + escapeHtml(p.name || '') + '</b>' +
       '<span>' + escapeHtml(p.tagline || '') + '</span></div></div>' +
-      '<div class="store-card-stats">' + stats + (inLib ? '<span class="store-badge">В моих проектах</span>' : '') + '</div>' +
-      '<div class="store-card-actions">' +
-        (inLib
-          ? '<button class="btn btn-primary btn-sm" data-act="open">Открыть</button>' +
-            '<button class="btn btn-ghost btn-sm" data-act="remove" title="Убрать из моих проектов">✕</button>'
-          : '<button class="btn btn-primary btn-sm" data-act="add">＋ Добавить к себе</button>') +
-      '</div></div>';
+      '<div class="store-card-stats">' + stats + (inLib ? '<span class="store-badge">Установлено</span>' : '') + '</div>' +
+      '<div class="store-card-actions"><button class="btn btn-primary btn-sm" data-act="open">Открыть</button></div></div>';
   }).join('');
 
   $$('.store-card', wrap).forEach((card) => {
     const id = Number(card.dataset.id);
-    card.addEventListener('click', async (e) => {
-      const act = e.target.closest('[data-act]')?.dataset.act;
-      if (act === 'remove') return removeFromLibrary(id);
-      const wasAdded = state.libraryIds.has(id);
-      if (!wasAdded) {
-        const ok = await ensureInLibrary(id);
-        if (!ok && !DEMO_USER) return toast('Не удалось добавить проект.', true);
-      }
-      logProjectEvent('view', id);
+    card.addEventListener('click', async () => {
+      // Открытие проекта НЕ добавляет его в левую панель — туда попадают только скачанные
       await selectProject(id);
-      if (!wasAdded) toast('Проект добавлен к вам.');
     });
   });
 }
@@ -1209,7 +1281,6 @@ function renderNewsList() {
           <span class="tag" data-tag="${escapeHtml(n.tag)}">${escapeHtml(n.tag)}</span>
           <span class="news-date">${timeAgo(n.published_at)}</span>
         </div>
-        </div>
         <h3>${escapeHtml(n.title)}</h3>
         <p>${escapeHtml(n.excerpt || '')}</p>
       </div>`;
@@ -1218,6 +1289,8 @@ function renderNewsList() {
   });
 }
 
+// Безопасный рендеринг форматированного текста: разрешаем только whitelist HTML-тегов
+// (админка сохраняет <p>, <b>, <ul> и т.д.) и markdown-картинки ![подпись](https://…).
 function renderNewsBodySafe(text) {
   const esc = (s) => String(s ?? '')
     .replace(/&/g, '&amp;')
@@ -1225,15 +1298,50 @@ function renderNewsBodySafe(text) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
   if (!text) return '<em>Текст не добавлен.</em>';
-  const norm = String(text).replace(/\\n/g, '\n');
-  let out = esc(norm);
-  out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, caption, url) => {
-    const trimmed = String(url).trim();
-    if (!/^https?:\/\//i.test(trimmed)) return esc(caption);
-    return '<img class="news-inline-img" src="' + esc(trimmed) + '" alt="' + esc(caption) + '" style="max-width:100%; height:auto; border-radius:8px; margin:10px 0; display:block;" />';
+  let s = String(text).replace(/\\n/g, '\n');
+
+  // 1) markdown-картинки заменяем токенами до обработки тегов
+  const tokens = [];
+  s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, caption, url) => {
+    const u = String(url).trim();
+    if (!/^https?:\/\//i.test(u)) return esc(caption);
+    const i = tokens.push('<img class="news-inline-img" src="' + esc(u) + '" alt="' + esc(caption) + '" style="max-width:100%;height:auto;border-radius:8px;margin:10px 0;display:block;" />') - 1;
+    return '\u0000MDIMG' + i + '\u0000';
   });
-  out = out.replace(/\n/g, '<br>');
-  return out;
+
+  // 2) вырезаем опасные теги вместе с содержимым
+  s = s.replace(/<\s*(script|style|iframe|object|embed|form|input|svg|math)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '');
+  s = s.replace(/<\s*\/?\s*(script|style|iframe|object|embed|form|input|svg|math)[^>]*>/gi, '');
+
+  // 3) экранируем одиночные '<', не относящиеся к тегам
+  s = s.replace(/<(?![/?]?[a-zA-Z])/g, '&lt;');
+
+  // 4) оставляем только безопасные теги и безопасные атрибуты
+  const ALLOWED = new Set(['p','br','b','strong','i','em','u','ul','ol','li','blockquote','code','pre','h1','h2','h3','h4','a','img','span','div']);
+  s = s.replace(/<\s*(\/?)\s*([a-zA-Z0-9-]+)([^>]*)>/g, (m, close, tag, attrs) => {
+    const name = tag.toLowerCase();
+    if (!ALLOWED.has(name)) return '';
+    if (close) return '</' + name + '>';
+    let clean = '';
+    const attrRe = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
+    let a;
+    while ((a = attrRe.exec(attrs))) {
+      const an = a[1].toLowerCase();
+      const av = a[2] ?? a[3] ?? a[4] ?? '';
+      if ((an === 'href' || an === 'src') && /^https?:\/\//i.test(av.trim())) clean += ' ' + an + '="' + esc(av.trim()) + '"';
+      else if (an === 'alt' || an === 'title' || an === 'class') clean += ' ' + an + '="' + esc(av) + '"';
+    }
+    if (name === 'a') clean += ' target="_blank" rel="noopener noreferrer"';
+    if (name === 'img') clean += ' style="max-width:100%;height:auto;border-radius:8px;margin:10px 0;display:block;"';
+    return '<' + name + clean + '>';
+  });
+
+  // 5) переносы строк → <br>, но не вокруг блочных тегов
+  s = s.replace(/\n/g, '<br>')
+       .replace(/<br>\s*(?=<(?:p|ul|ol|h[1-4]|div|blockquote|pre)\b)/gi, '')
+       .replace(/(<\/(?:p|ul|ol|h[1-4]|div|blockquote|pre)>)\s*<br>/gi, '$1');
+
+  return s.replace(/\u0000MDIMG(\d+)\u0000/g, (_, i) => tokens[Number(i)] || '');
 }
 // Официальный постер: окно «Подробнее» (для событий без ссылки)
 function openFeaturedModal(s) {
@@ -1365,16 +1473,7 @@ $('#btn-reveal').addEventListener('click', () => {
 $('#btn-uninstall')?.addEventListener('click', async () => {
   const pid = state.project?.id;
   if (!pid) return;
-  if (DEMO_USER) return toast('Демо-режим: файлов на диске нет.');
-  const ok = await uiConfirm({ title: 'Удалить игру', message: 'Удалить скачанные файлы проекта «' + (state.project?.name || '') + '»? Это безопасно: их можно скачать заново.', okLabel: 'Удалить', danger: true });
-  if (!ok) return;
-  const res = await window.launcher.uninstallGame(pid, state.project?.slug);
-  if (!res?.ok) { toast('Не удалось удалить: ' + (res?.error || 'неизвестная ошибка'), true); return; }
-  state.install = { installed: false, version: null, path: null, size: null, downloadedAt: null };
-  if (state.installByProject) state.installByProject[pid] = state.install;
-  renderActionButton();
-  refreshCurrentInstall();
-  toast('Игра удалена.');
+  await removeProjectFromDevice(pid);
 });
 $('#btn-refresh').addEventListener('click', async () => { await reloadCurrentProject(); });
 
@@ -1451,7 +1550,6 @@ async function startDownload() {
   const url = state.settings.download_url;
   const pidForEvent = state.project?.id;
   const hadInstall = !!(pidForEvent && state.installByProject[pidForEvent]?.installed);
-  await ensureInLibrary(pidForEvent);
 
   // МАНИФЕСТ-ЗАГРУЗКА: если настроен манифест — обновляем игру точечно
   if (state.settings.game_enabled === 'true' && state.settings.game_manifest && state.settings.game_owner && state.settings.game_repo && state.settings.game_tag) {
@@ -1540,6 +1638,7 @@ async function startDownload() {
       btn.classList.remove('hidden');
       btn.disabled = false;
       renderActionButton();
+      await ensureInLibrary(pidForEvent);
       logProjectEvent(hadInstall ? 'update' : 'download', pidForEvent);
       setStatus(t('ready'));
       toast('Игра обновлена.');
@@ -1595,6 +1694,7 @@ async function startDownload() {
     btn.disabled = false;
     renderActionButton();
     setStatus(t('ready'));
+    await ensureInLibrary(pidForEvent);
     toast(currentLang === 'en' ? 'Done! Game downloaded. (demo)' : 'Готово! Игра скачана. (демо — файл не создавался)');
     return;
   }
@@ -1632,6 +1732,7 @@ async function startDownload() {
     if (state.project?.id) state.installByProject[state.project.id] = result;
     refreshCurrentInstall();
     paintSidebarProgress();
+    await ensureInLibrary(pidForEvent);
     logProjectEvent(hadInstall ? 'update' : 'download', pidForEvent);
     toast(currentLang === 'en' ? 'Done! Game downloaded.' : 'Готово! Игра скачана.');
   } catch (err) {
@@ -2492,4 +2593,28 @@ function uiPrompt(opts) {
   modal.addEventListener('mousedown', (e) => { if (e.target === modal) close(); });
   modal.querySelectorAll('[data-legal-tab]').forEach((btn) => btn.addEventListener('click', () => showTab(btn.dataset.legalTab)));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+})();
+// --- Context menu (right click on sidebar project) ---
+(function initProjectContextMenu() {
+  const menu = document.getElementById('project-context-menu');
+  if (!menu) return;
+  menu.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.disabled) return;
+    const pid = state.contextProjectId;
+    const act = btn.dataset.act;
+    closeProjectContextMenu();
+    if (!pid) return;
+    if (act === 'open') return selectProject(pid);
+    if (act === 'reveal') return openProjectFolder(pid);
+    if (act === 'remove-account') return removeProjectFromAccount(pid);
+    if (act === 'remove-device') return removeProjectFromDevice(pid);
+  });
+  document.addEventListener('click', (e) => {
+    if (!menu.classList.contains('hidden') && !menu.contains(e.target)) closeProjectContextMenu();
+  });
+  document.addEventListener('scroll', () => closeProjectContextMenu(), true);
+  window.addEventListener('resize', closeProjectContextMenu);
+  window.addEventListener('blur', closeProjectContextMenu);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeProjectContextMenu(); });
 })();
