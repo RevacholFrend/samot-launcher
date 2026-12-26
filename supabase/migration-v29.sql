@@ -145,6 +145,7 @@ grant execute on function public.analytics_project_daily(bigint, int) to authent
 -- Раньше 'launches' считался как сумма строк user_devices по user_id,
 -- что было числом устройств, а не запусков. Теперь — реальные запуски
 -- из project_events, плюс маркетинговые показатели.
+drop function if exists public.analytics_overview_range(int);
 create or replace function public.analytics_overview_range(period_days int default 30)
 returns jsonb language plpgsql security definer stable set search_path = public as
 $$
@@ -177,6 +178,7 @@ revoke all on function public.analytics_overview_range(int) from public;
 grant execute on function public.analytics_overview_range(int) to authenticated;
 
 -- График суточных запусков и активных устройств (14 дней)
+drop function if exists public.analytics_launch_log();
 create or replace function public.analytics_launch_log()
 returns table (day date, devices bigint, launches bigint, downloads bigint)
 language sql security definer stable set search_path = public as
