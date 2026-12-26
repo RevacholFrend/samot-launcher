@@ -2619,18 +2619,6 @@ function uiPrompt(opts) {
   modal.querySelectorAll('[data-legal-tab]').forEach((btn) => btn.addEventListener('click', () => showTab(btn.dataset.legalTab)));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 })();
-// --- Settings panel toggle + language ---
-(() => {
-  const panel = document.getElementById('settings-panel');
-  document.getElementById('btn-settings')?.addEventListener('click', () => panel?.classList.toggle('hidden'));
-  document.getElementById('btn-settings-close')?.addEventListener('click', () => panel?.classList.add('hidden'));
-  document.getElementById('set-lang')?.addEventListener('change', (e) => {
-    const pref = e.target.value || 'system';
-    try { localStorage.setItem('samot_lang_pref', pref); } catch {}
-    applyI18n(pref);
-  });
-})();
-
 // --- Context menu (right click on sidebar project) ---
 (function initProjectContextMenu() {
   const menu = document.getElementById('project-context-menu');
@@ -2655,3 +2643,10 @@ function uiPrompt(opts) {
   window.addEventListener('blur', closeProjectContextMenu);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeProjectContextMenu(); });
 })();
+
+// --- Language selector (settings panel) ---
+document.getElementById('set-lang')?.addEventListener('change', (e) => {
+  const pref = e.target.value || 'system';
+  try { localStorage.setItem('samot_lang_pref', pref); } catch {}
+  applyI18n(pref);
+});
