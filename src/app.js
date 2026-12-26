@@ -283,13 +283,19 @@ function setNewsStatus(text) {
 // ---------- Состояние ----------
 const state = {
   user: null,
-  view: 'home',        // home | game
+  view: 'home',        // home | game | store
   homeSlides: [],
   homeNews: [],
   homeIndex: 0,
   homeTimer: null,
   project: null,           // выбранный проект
-  projects: [],            // все проекты
+  projects: [],            // все опубликованные проекты (витрина / общие данные)
+  myProjects: [],          // проекты, добавленные пользователем на аккаунт
+  libraryIds: new Set(),   // id проектов в библиотеке
+  libraryReady: false,     // миграция v30 применена
+  storeProjects: [],
+  storeSort: 'popular',
+  storeSearch: '',
   settings: {},
   news: [],
   installByProject: {},
@@ -506,10 +512,12 @@ async function reloadCurrentProject() {
 //  ГЛАВНАЯ (Home)
 // =====================================================
 function showView(view) {
-  state.view = view === 'game' ? 'game' : 'home';
+  state.view = ['home', 'game', 'store'].includes(view) ? view : 'home';
   $('#main-pane-home').classList.toggle('hidden', state.view !== 'home');
   $('#main-pane-game').classList.toggle('hidden', state.view !== 'game');
+  $('#main-pane-store').classList.toggle('hidden', state.view !== 'store');
   $('#btn-home').classList.toggle('active', state.view === 'home');
+  $('#btn-store')?.classList.toggle('active', state.view === 'store');
 }
 
 async function loadHomeData() {
@@ -699,13 +707,14 @@ function openHomeSlide(s) {
     if (n) openNewsModal(n);
     return;
   }
+  logProjectEvent('home_cta', s.id);
   selectProject(s.id);
 }
 
 $('#btn-home').addEventListener('click', () => showView('home'));
 $('#home-hero-prev').addEventListener('click', () => goToHomeSlide(state.homeIndex - 1));
 $('#home-hero-next').addEventListener('click', () => goToHomeSlide(state.homeIndex + 1));
-$('#home-hero-cta').addEventListener('click', (e) => { e.stopPropagation(); const s = currentHomeSlide(); if (s) openHomeSlide(s); else showView('game'); });
+$('#home-hero-cta').addEventListener('click', (e) => { e.stopPropagation(); const s = currentHomeSlide(); if (s) openHomeSlide(s); else { showView('store'); loadStore(); } });
 $('#home-hero-slide').addEventListener('click', () => { const s = currentHomeSlide(); if (s) openHomeSlide(s); });
 $('#home-news-refresh').addEventListener('click', async () => { await loadHomeData(); renderHome(); });
 
@@ -721,16 +730,23 @@ function renderProjectList() {
   const wrap = $('#project-list');
   wrap.innerHTML = '';
 
-  if (!state.projects.length) {
+  if (!state.myProjects.length) {
     const empty = document.createElement('div');
     empty.className = 'project-empty';
-    empty.textContent = currentLang === 'en' ? 'No projects yet' : 'Проектов пока нет';
+    empty.textContent = currentLang === 'en' ? 'Open Store to add a project' : 'Добавьте проект в «🛒 Магазине»';
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'btn btn-ghost btn-sm btn-block';
+    link.style.marginTop = '8px';
+    link.textContent = '🛒 Открыть магазин';
+    link.addEventListener('click', () => { showView('store'); loadStore(); });
     wrap.appendChild(empty);
+    wrap.appendChild(link);
     return;
   }
 
   // де-фокус: слоя данных может не быть у нового проекта — всё равно показываем
-  for (const p of sortedProjects(state.projects)) {
+  for (const p of sortedProjects(state.myProjects)) {
     const btn = document.createElement('button');
     btn.className = 'project-item' + (state.project && state.project.id === p.id ? ' active' : '');
     btn.dataset.id = p.id;
@@ -759,10 +775,20 @@ function renderProjectList() {
 }
 
 async function selectProject(id, silent = false) {
-  state.project = state.projects.find((p) => p.id === id) || null;
-  localStorage.setItem(SELECTED_KEY, String(id));
+  const proj = state.projects.find((p) => p.id === id) || state.storeProjects.find((p) => Number(p.id) === Number(id));
+  if (!proj) return;
+  const pid = proj.id;
+  await ensureInLibrary(pid);
+  state.project = state.projects.find((p) => p.id === pid) || null;
+  if (!state.project) {
+    state.projects = [...state.projects, proj];
+    state.project = proj;
+    syncMyProjects();
+  }
+  localStorage.setItem(SELECTED_KEY, String(pid));
   renderProjectList();
   await reloadCurrentProject();
+  logProjectEvent('view', pid);
   showView('game');
   if (!silent) setStatus(t('ready'));
 }
@@ -773,6 +799,157 @@ function renderProjectPill() {
   const icon = state.project.logo && !/^https?:/.test(state.project.logo) ? state.project.logo + ' ' : '◈ ';
   pill.textContent = icon + state.project.name;
 }
+
+// =====================================================
+//  БИБЛИОТЕКА ПОЛЬЗОВАТЕЛЯ + МАГАЗИН + СОБЫТИЯ
+// =====================================================
+const viewLogThrottle = {};
+async function logProjectEvent(eventType, pid) {
+  if (!pid || DEMO_USER || !state.user) return;
+  if (eventType === 'view') {
+    const last = viewLogThrottle[pid] || 0;
+    if (Date.now() - last < 10 * 60 * 1000) return;
+    viewLogThrottle[pid] = Date.now();
+  }
+  try {
+    await sb.rpc('log_project_event', { p_project_id: Number(pid), p_event_type: eventType });
+  } catch { /* телеметрия не должна ломать лаунчер (миграция может быть не применена) */ }
+}
+
+function syncMyProjects() {
+  state.myProjects = state.projects.filter((p) => state.libraryIds.has(Number(p.id)));
+  renderProjectList();
+}
+
+async function loadLibrary() {
+  if (DEMO_USER) {
+    state.libraryIds = new Set(DEMO_DATA.projects.map((p) => p.id));
+    state.libraryReady = true;
+    syncMyProjects();
+    return;
+  }
+  const { data, error } = await sb.from('user_library').select('project_id');
+  if (error) {
+    // совместимость со старой БД до миграции v30: таблицы нет — показываем все проекты
+    if (/42P01|relation|does not exist/i.test(String(error.message || ''))) {
+      state.libraryReady = false;
+      state.libraryIds = new Set(state.projects.map((p) => Number(p.id)));
+    } else {
+      console.warn('loadLibrary failed', error.message);
+    }
+    syncMyProjects();
+    return;
+  }
+  state.libraryReady = true;
+  state.libraryIds = new Set((data || []).map((r) => Number(r.project_id)));
+  syncMyProjects();
+}
+
+async function ensureInLibrary(pid) {
+  if (!pid) return false;
+  const id = Number(pid);
+  if (DEMO_USER || !state.libraryReady || state.libraryIds.has(id)) return true;
+  const { error } = await sb.rpc('add_my_project', { p_project_id: id });
+  if (error) { console.warn('add_my_project failed', error.message); return false; }
+  state.libraryIds.add(id);
+  syncMyProjects();
+  return true;
+}
+
+async function removeFromLibrary(pid) {
+  const id = Number(pid);
+  if (DEMO_USER || !state.libraryReady) return;
+  const { error } = await sb.rpc('remove_my_project', { p_project_id: id });
+  if (error) return toast('Не удалось убрать проект: ' + error.message, true);
+  state.libraryIds.delete(id);
+  if (state.project?.id === id) state.project = null;
+  syncMyProjects();
+  if (state.project) await reloadCurrentProject();
+  else { renderGamePanel(); renderProjectPill(); showView('store'); }
+  await loadStore();
+  toast('Проект убран из вашего списка.');
+}
+
+function storeFallback(sort, search) {
+  const q = String(search || '').trim().toLowerCase();
+  let list = state.projects.filter((p) => !q || (p.name || '').toLowerCase().includes(q) || (p.tagline || '').toLowerCase().includes(q) || (p.slug || '').toLowerCase().includes(q));
+  if (sort === 'name') list = [...list].sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
+  else if (sort === 'new') list = [...list].sort((a, b) => (b.id || 0) - (a.id || 0));
+  else list = [...list].sort((a, b) => (a.id || 0) - (b.id || 0));
+  return list.map((p) => ({ ...p, in_library: state.libraryIds.has(Number(p.id)), downloads: 0, launches: 0, players: 0, popularity: 0 }));
+}
+
+async function loadStore() {
+  state.storeSort = $('#store-sort')?.value || state.storeSort;
+  state.storeSearch = $('#store-search')?.value || state.storeSearch;
+  if (DEMO_USER || !state.libraryReady) {
+    state.storeProjects = storeFallback(state.storeSort, state.storeSearch);
+    return renderStore();
+  }
+  const { data, error } = await sb.rpc('list_store_projects', { p_sort: state.storeSort, p_search: state.storeSearch.trim() });
+  if (error || !Array.isArray(data)) {
+    console.warn('list_store_projects failed', error?.message);
+    state.storeProjects = storeFallback(state.storeSort, state.storeSearch);
+  } else {
+    state.storeProjects = data;
+  }
+  renderStore();
+}
+
+function renderStore() {
+  const wrap = $('#store-list');
+  const empty = $('#store-empty');
+  if (!wrap) return;
+  const rows = state.storeProjects || [];
+  empty?.classList.toggle('hidden', rows.length > 0);
+  wrap.innerHTML = rows.map((p) => {
+    const inLib = !!p.in_library || state.libraryIds.has(Number(p.id));
+    const logo = p.logo && /^https?:\/\//i.test(p.logo)
+      ? '<img src="' + escapeHtml(p.logo) + '" alt="" loading="lazy" />'
+      : escapeHtml(p.logo || '🎮');
+    const stats = [
+      Number(p.players || 0) ? '👥 ' + p.players + ' игроков' : '',
+      Number(p.launches || 0) ? '▶ ' + p.launches + ' запусков' : '',
+      Number(p.downloads || 0) ? '⬇ ' + p.downloads + ' скачиваний' : '',
+    ].filter(Boolean).join('<span> · </span>') || 'Новая публикация';
+    return '<div class="store-card" data-id="' + p.id + '">' +
+      '<div class="store-card-top"><div class="store-card-logo">' + logo + '</div>' +
+      '<div class="store-card-title"><b>' + escapeHtml(p.name || '') + '</b>' +
+      '<span>' + escapeHtml(p.tagline || '') + '</span></div></div>' +
+      '<div class="store-card-stats">' + stats + (inLib ? '<span class="store-badge">В моих проектах</span>' : '') + '</div>' +
+      '<div class="store-card-actions">' +
+        (inLib
+          ? '<button class="btn btn-primary btn-sm" data-act="open">Открыть</button>' +
+            '<button class="btn btn-ghost btn-sm" data-act="remove" title="Убрать из моих проектов">✕</button>'
+          : '<button class="btn btn-primary btn-sm" data-act="add">＋ Добавить к себе</button>') +
+      '</div></div>';
+  }).join('');
+
+  $$('.store-card', wrap).forEach((card) => {
+    const id = Number(card.dataset.id);
+    card.addEventListener('click', async (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'remove') return removeFromLibrary(id);
+      const wasAdded = state.libraryIds.has(id);
+      if (!wasAdded) {
+        const ok = await ensureInLibrary(id);
+        if (!ok && !DEMO_USER) return toast('Не удалось добавить проект.', true);
+      }
+      logProjectEvent('view', id);
+      await selectProject(id);
+      if (!wasAdded) toast('Проект добавлен к вам.');
+    });
+  });
+}
+
+$('#btn-store')?.addEventListener('click', () => { showView('store'); loadStore(); });
+let storeSearchTimer = null;
+$('#store-search')?.addEventListener('input', () => {
+  clearTimeout(storeSearchTimer);
+  storeSearchTimer = setTimeout(() => loadStore(), 250);
+});
+$('#store-sort')?.addEventListener('change', () => loadStore());
+$('#store-refresh')?.addEventListener('click', () => { loadLibrary(); loadStore(); });
 
 function readCache(pid) {
   try { return JSON.parse(localStorage.getItem('samot_cache_' + pid) || 'null'); } catch { return null; }
@@ -882,8 +1059,9 @@ function scheduleDataRefresh() {
       renderGamePanel();
       renderNewsList();
       renderProjectPill();
-      await loadHomeData();
+      await Promise.all([loadHomeData(), loadLibrary()]);
       renderHome();
+      if (state.view === 'store') await loadStore();
       paintSidebarProgress();
     } catch { /* тихо: не показываем игроку ошибки фоновой синхронизации */ }
   }, 60000);
@@ -921,10 +1099,13 @@ async function loadAll() {
       : 'Сервер недоступен — показаны офлайн-данные', true);
   }
 
-  // выбор проекта
+  // библиотека пользователя: в левой панели только добавленные проекты
+  await loadLibrary();
   const savedPid = parseInt(localStorage.getItem(SELECTED_KEY) || '0', 10);
-  const chosen = state.projects.find((p) => p.id === savedPid) || state.projects[0] || null;
+  const chosen = state.myProjects.find((p) => p.id === savedPid) || state.myProjects[0] || null;
   state.project = chosen;
+  if (chosen) logProjectEvent('view', chosen.id);
+  if (!chosen && state.view === 'game') state.view = 'store';
 
   splashStep(currentLang === 'en' ? 'Loading news…' : 'Загружаем новости…', 75);
   if (state.project) {
@@ -1168,6 +1349,7 @@ $('#btn-action').addEventListener('click', async () => {
   const mode = $('#btn-action').dataset.mode || 'download';
   if (mode === 'play') {
     if (DEMO_USER) { toast('🎮 Демо: сейчас бы запустилась игра!'); return; }
+    logProjectEvent('launch', state.project?.id);
     const res = await window.launcher.playGame(state.project?.id, state.project?.slug);
     if (!res.ok) toast(res.error || 'Не удалось запустить игру.', true);
     return;
@@ -1267,6 +1449,9 @@ $('#verify-close')?.addEventListener('click', () => $('#verify-modal')?.classLis
 
 async function startDownload() {
   const url = state.settings.download_url;
+  const pidForEvent = state.project?.id;
+  const hadInstall = !!(pidForEvent && state.installByProject[pidForEvent]?.installed);
+  await ensureInLibrary(pidForEvent);
 
   // МАНИФЕСТ-ЗАГРУЗКА: если настроен манифест — обновляем игру точечно
   if (state.settings.game_enabled === 'true' && state.settings.game_manifest && state.settings.game_owner && state.settings.game_repo && state.settings.game_tag) {
@@ -1355,6 +1540,7 @@ async function startDownload() {
       btn.classList.remove('hidden');
       btn.disabled = false;
       renderActionButton();
+      logProjectEvent(hadInstall ? 'update' : 'download', pidForEvent);
       setStatus(t('ready'));
       toast('Игра обновлена.');
       return;
@@ -1446,6 +1632,7 @@ async function startDownload() {
     if (state.project?.id) state.installByProject[state.project.id] = result;
     refreshCurrentInstall();
     paintSidebarProgress();
+    logProjectEvent(hadInstall ? 'update' : 'download', pidForEvent);
     toast(currentLang === 'en' ? 'Done! Game downloaded.' : 'Готово! Игра скачана.');
   } catch (err) {
     toast('Ошибка скачивания: ' + (err?.message || err), true);
@@ -1987,6 +2174,9 @@ async function enterDemoMode() {
   $('#tb-version').textContent = 'ДЕМО';
 
   state.projects = [...DEMO_DATA.projects];
+  state.libraryIds = new Set(DEMO_DATA.projects.map((p) => p.id));
+  state.myProjects = [...DEMO_DATA.projects];
+  state.libraryReady = true;
   state.project = state.projects[0];
   localStorage.setItem(SELECTED_KEY, String(state.project.id));
 
@@ -1999,6 +2189,7 @@ async function enterDemoMode() {
   renderProjectPill();
   await loadHomeData();
   renderHome();
+  await loadStore();
   showView('home');
   state.installByProject = {};
   refreshCurrentInstall();

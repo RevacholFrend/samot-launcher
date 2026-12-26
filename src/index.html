@@ -127,8 +127,12 @@
         <img src="../assets/logoClient.svg" alt="" class="side-home-icon" />
         <span>Главная</span>
       </button>
+      <button class="side-home-btn" id="btn-store" title="Магазин проектов">
+        <span class="side-home-icon" style="display:grid;place-items:center;font-size:18px">🛒</span>
+        <span>Магазин</span>
+      </button>
 
-      <div class="side-title" data-i18n="projects">Проекты</div>
+      <div class="side-title" data-i18n="projects">Мои проекты</div>
       <div class="side-projects" id="project-list"></div>
 
       <div class="side-spacer"></div>
@@ -172,6 +176,27 @@
           <div class="home-news-list" id="home-news-list"></div>
           <p class="news-empty hidden" id="home-news-empty">Новостей пока нет.</p>
         </div>
+      </div>
+      <!-- Сторона «Магазин» -->
+      <div id="main-pane-store" class="store-view hidden">
+        <div class="store-head">
+          <div>
+            <h2>🛒 Магазин проектов</h2>
+            <p class="page-sub" style="margin-top:4px">Все опубликованные игры и программы. Добавьте проект к себе — и он появится в левой панели.</p>
+          </div>
+          <div class="store-controls">
+            <input type="text" id="store-search" placeholder="Поиск по названию или описанию…" autocomplete="off" />
+            <select id="store-sort" title="Сортировка">
+              <option value="popular">По популярности</option>
+              <option value="launches">По запускам</option>
+              <option value="new">Сначала новые</option>
+              <option value="name">По алфавиту</option>
+            </select>
+            <button class="btn btn-ghost btn-sm" id="store-refresh" title="Обновить">🔄</button>
+          </div>
+        </div>
+        <div id="store-list" class="store-list"></div>
+        <p class="news-empty hidden" id="store-empty">Проекты не найдены.</p>
       </div>
       <!-- Сторона «Игра» -->
       <div id="main-pane-game" class="game-view">
