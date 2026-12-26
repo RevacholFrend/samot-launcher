@@ -150,12 +150,24 @@ const I18N = {
   },
 };
 let currentLang = 'ru';
+let currentLangPref = 'system';
 const t = (k) => (I18N[currentLang] && I18N[currentLang][k]) ?? I18N.ru[k] ?? k;
 
+function detectSystemLang() {
+  const langs = Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language || 'ru'];
+  return langs.some((l) => String(l).toLowerCase().startsWith('ru')) ? 'ru' : 'en';
+}
+function resolveLang(pref) {
+  return pref === 'ru' || pref === 'en' ? pref : detectSystemLang();
+}
 function applyI18n(lang) {
-  currentLang = I18N[lang] ? lang : 'ru';
+  currentLangPref = (lang === 'ru' || lang === 'en' || lang === 'system') ? lang : 'system';
+  currentLang = resolveLang(currentLangPref);
   document.documentElement.lang = currentLang;
   $$('[data-i18n]').forEach((el) => { el.innerHTML = t(el.dataset.i18n); });
+  const sel = $('#set-lang');
+  if (sel) sel.value = currentLangPref;
+  try { localStorage.setItem('samot_lang_pref', currentLangPref); } catch {}
   refreshDynamicTexts();
 }
 
@@ -856,7 +868,7 @@ async function removeFromLibrary(pid, { silent = false, keepSelection = false } 
   } else {
     if (!state.libraryReady) return false;
     const { error } = await sb.rpc('remove_my_project', { p_project_id: id });
-    if (error) { if (!silent) toast('Не удалось убрать проект: ' + error.message, true); return false; }
+    if (error) { if (!silent) toast((currentLang==='en' ? 'Failed to remove project: ' : 'Не удалось убрать проект: ') + error.message, true); return false; }
     state.libraryIds.delete(id);
   }
   const removedCurrent = state.project?.id === id;
@@ -874,7 +886,7 @@ async function removeFromLibrary(pid, { silent = false, keepSelection = false } 
       showView('store');
     }
   }
-  if (!silent) toast('Проект убран из вашего списка.');
+  if (!silent) toast(currentLang==='en' ? 'Project removed from your list.' : 'Проект убран из вашего списка.');
   return true;
 }
 
@@ -887,20 +899,20 @@ async function openProjectFolder(pid) {
   const id = Number(pid);
   const proj = state.projects.find((p) => p.id === id);
   if (!proj) return;
-  if (DEMO_USER) return toast('Демо-режим: файлов на диске нет.');
+  if (DEMO_USER) return toast(currentLang==='en' ? 'Demo mode: no files on disk.' : 'Демо-режим: файлов на диске нет.');
   const inst = getProjectInstall(id);
-  if (!inst?.installed) return toast('Проект не скачан на этом устройстве.', true);
+  if (!inst?.installed) return toast(currentLang==='en' ? 'Project is not installed on this device.' : 'Проект не скачан на этом устройстве.', true);
   const res = await window.launcher.revealGame(id, proj.slug);
-  if (res && res.ok === false) toast('Не удалось открыть папку: ' + (res.error || 'неизвестная ошибка'), true);
+  if (res && res.ok === false) toast((currentLang==='en' ? 'Failed to open folder: ' : 'Не удалось открыть папку: ') + (res.error || (currentLang==='en'?'unknown error':'неизвестная ошибка')), true);
 }
 
 async function removeProjectFromDevice(pid) {
   const id = Number(pid);
   const proj = state.projects.find((p) => p.id === id);
   if (!proj) return;
-  if (DEMO_USER) return toast('Демо-режим: файлов на диске нет.');
+  if (DEMO_USER) return toast(currentLang==='en' ? 'Demo mode: no files on disk.' : 'Демо-режим: файлов на диске нет.');
   const inst = getProjectInstall(id);
-  if (!inst?.installed) return toast('Проект не скачан на этом устройстве.', true);
+  if (!inst?.installed) return toast(currentLang==='en' ? 'Project is not installed on this device.' : 'Проект не скачан на этом устройстве.', true);
   const ok = await uiConfirm({
     title: 'Удалить с устройства',
     message: 'Удалить скачанные файлы проекта «' + (proj.name || '') + '» с этого устройства? Проект исчезнет из левой панели, но его можно снова скачать из каталога.',
@@ -909,13 +921,13 @@ async function removeProjectFromDevice(pid) {
   });
   if (!ok) return;
   const res = await window.launcher.uninstallGame(id, proj.slug);
-  if (!res?.ok) { toast('Не удалось удалить: ' + (res?.error || 'неизвестная ошибка'), true); return; }
+  if (!res?.ok) { toast((currentLang==='en' ? 'Failed to remove: ' : 'Не удалось удалить: ') + (res?.error || (currentLang==='en'?'unknown error':'неизвестная ошибка')), true); return; }
   const cleared = { installed: false, version: null, path: null, size: null, downloadedAt: null };
   if (state.installByProject) state.installByProject[id] = cleared;
   if (state.project?.id === id) state.install = cleared;
   await removeFromLibrary(id, { silent: true });
   if (state.project?.id === id) { renderActionButton(); refreshCurrentInstall(); }
-  toast('Проект удалён с устройства.');
+  toast(currentLang==='en' ? 'Project removed from device.' : 'Проект удалён с устройства.');
 }
 
 async function removeProjectFromAccount(pid) {
@@ -1466,7 +1478,7 @@ $('#btn-action').addEventListener('click', async () => {
 });
 
 $('#btn-reveal').addEventListener('click', () => {
-  if (DEMO_USER) return toast('Демо-режим: файлов на диске нет.');
+  if (DEMO_USER) return toast(currentLang==='en' ? 'Demo mode: no files on disk.' : 'Демо-режим: файлов на диске нет.');
   window.launcher.revealGame(state.project?.id, state.project?.slug);
 });
 
@@ -2381,14 +2393,15 @@ async function initSettingsPanel() {
       try { await sb.auth.exchangeCodeForSession(code); } catch { /* пользователь увидит логин-экран */ }
     }
 
-    // 2) Внешние настройки: тема, язык
+    // 2) Настройки лаунчера: тема, язык
     try {
       const ls = await window.launcher.getLauncherSettings();
       currentTheme = ls.theme || DEFAULT_THEME;
-      applyI18n(ls.language || 'ru');
+      const pref = localStorage.getItem('samot_lang_pref') || ls.language || 'system';
+      applyI18n(pref);
       applyTheme(currentTheme, false);
     } catch {
-      applyI18n('ru');
+      applyI18n(localStorage.getItem('samot_lang_pref') || 'system');
       applyTheme(DEFAULT_THEME, false);
     }
 
@@ -2594,6 +2607,18 @@ function uiPrompt(opts) {
   modal.querySelectorAll('[data-legal-tab]').forEach((btn) => btn.addEventListener('click', () => showTab(btn.dataset.legalTab)));
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 })();
+// --- Settings panel toggle + language ---
+(() => {
+  const panel = document.getElementById('settings-panel');
+  document.getElementById('btn-settings')?.addEventListener('click', () => panel?.classList.toggle('hidden'));
+  document.getElementById('btn-settings-close')?.addEventListener('click', () => panel?.classList.add('hidden'));
+  document.getElementById('set-lang')?.addEventListener('change', (e) => {
+    const pref = e.target.value || 'system';
+    try { localStorage.setItem('samot_lang_pref', pref); } catch {}
+    applyI18n(pref);
+  });
+})();
+
 // --- Context menu (right click on sidebar project) ---
 (function initProjectContextMenu() {
   const menu = document.getElementById('project-context-menu');
