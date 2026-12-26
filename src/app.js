@@ -147,6 +147,13 @@ const I18N = {
     quit_stay: 'Stay', quit_anyway: 'Close anyway',
     ctx_open: 'Open', ctx_reveal: 'Open folder', ctx_remove_account: 'Remove from account', ctx_remove_device: 'Remove from device',
     catalog: 'Catalog',
+    catalog_title: '?? Project catalog',
+    catalog_sub: 'All published games and apps. Download a project and it will appear in the left panel.',
+    hide_until_restart: 'Hide until restart',
+    store_search: 'Search by name or description?',
+    sort_popular: 'Popular', sort_launches: 'By launches', sort_new: 'New', sort_name: 'By name',
+    store_empty: 'No projects found.', store_loading: 'Loading catalog?', store_error: 'Failed to load catalog.',
+    open_btn: 'Open', installed_badge: 'Installed', no_published: 'No published projects yet.',
   },
 };
 let currentLang = 'ru';
@@ -165,6 +172,8 @@ function applyI18n(lang) {
   currentLang = resolveLang(currentLangPref);
   document.documentElement.lang = currentLang;
   $$('[data-i18n]').forEach((el) => { el.innerHTML = t(el.dataset.i18n); });
+  $$('[data-i18n-title]').forEach((el) => { el.title = t(el.dataset.i18nTitle); });
+  $$('[data-i18n-placeholder]').forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   const sel = $('#set-lang');
   if (sel) sel.value = currentLangPref;
   try { localStorage.setItem('samot_lang_pref', currentLangPref); } catch {}
@@ -175,6 +184,9 @@ function refreshDynamicTexts() {
   renderActionButton();
   setNewsStatus(lastNewsStatusText || t('ready'));
   if (!state.downloading) setStatus(t('ready'), false);
+  try { if (state.projects?.length) { renderProjectList(); renderProjectPill(); } } catch {}
+  try { if (state.storeProjects) renderStore(); } catch {}
+  try { if (state.project) renderGamePanel(); } catch {}
 }
 
 // ---------- Темы оформления ----------
@@ -1005,16 +1017,16 @@ function renderStore() {
       ? '<img src="' + escapeHtml(p.logo) + '" alt="" loading="lazy" />'
       : escapeHtml(p.logo || '🎮');
     const stats = [
-      Number(p.players || 0) ? '👥 ' + p.players + ' игроков' : '',
-      Number(p.launches || 0) ? '▶ ' + p.launches + ' запусков' : '',
-      Number(p.downloads || 0) ? '⬇ ' + p.downloads + ' скачиваний' : '',
-    ].filter(Boolean).join('<span> · </span>') || 'Новая публикация';
+      Number(p.players || 0) ? '?? ' + p.players + ' ' + (currentLang==='en'?'players':'???????') : '',
+      Number(p.launches || 0) ? '? ' + p.launches + ' ' + (currentLang==='en'?'launches':'????????') : '',
+      Number(p.downloads || 0) ? '? ' + p.downloads + ' ' + (currentLang==='en'?'downloads':'??????????') : '',
+    ].filter(Boolean).join('<span> ? </span>') || (currentLang==='en' ? 'New release' : '????? ??????????');
     return '<div class="store-card" data-id="' + p.id + '">' +
       '<div class="store-card-top"><div class="store-card-logo">' + logo + '</div>' +
       '<div class="store-card-title"><b>' + escapeHtml(p.name || '') + '</b>' +
       '<span>' + escapeHtml(p.tagline || '') + '</span></div></div>' +
-      '<div class="store-card-stats">' + stats + (inLib ? '<span class="store-badge">Установлено</span>' : '') + '</div>' +
-      '<div class="store-card-actions"><button class="btn btn-primary btn-sm" data-act="open">Открыть</button></div></div>';
+      '<div class="store-card-stats">' + stats + (inLib ? '<span class="store-badge">' + t('installed_badge') + '</span>' : '') + '</div>' +
+      '<div class="store-card-actions"><button class="btn btn-primary btn-sm" data-act="open">' + t('open_btn') + '</button></div></div>';
   }).join('');
 
   $$('.store-card', wrap).forEach((card) => {

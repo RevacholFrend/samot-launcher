@@ -10,7 +10,7 @@ window.APP_CONFIG = {
   GAME_NAME: 'SAMOT game',
 
   // Р’РµСЂСЃРёСЏ РєР»РёРµРЅС‚Р° вЂ” РґРѕР»Р¶РЅР° СЃРѕРІРїР°РґР°С‚СЊ СЃ package.json "version"
-  LAUNCHER_VERSION: '1.0.19',
+  LAUNCHER_VERSION: '1.0.20',
 
 };
 

@@ -185,18 +185,18 @@
             <p class="page-sub" style="margin-top:4px">Все опубликованные игры и программы. Добавьте проект к себе — и он появится в левой панели.</p>
           </div>
           <div class="store-controls">
-            <input type="text" id="store-search" placeholder="Поиск по названию или описанию…" autocomplete="off" />
-            <select id="store-sort" title="Сортировка">
-              <option value="popular">По популярности</option>
-              <option value="launches">По запускам</option>
-              <option value="new">Сначала новые</option>
-              <option value="name">По алфавиту</option>
+            <input type="text" id="store-search" placeholder="????? ?? ???????? ??? ?????????" data-i18n-placeholder="store_search" autocomplete="off" />
+            <select id="store-sort" title="??????????">
+              <option value="popular" data-i18n="sort_popular">??????????</option>
+              <option value="launches" data-i18n="sort_launches">?? ????????</option>
+              <option value="new" data-i18n="sort_new">?????</option>
+              <option value="name" data-i18n="sort_name">?? ?????</option>
             </select>
-            <button class="btn btn-ghost btn-sm" id="store-refresh" title="Обновить">🔄</button>
+            <button class="btn btn-ghost btn-sm" id="store-refresh" title="????????">?</button>
           </div>
         </div>
         <div id="store-list" class="store-list"></div>
-        <p class="news-empty hidden" id="store-empty">Проекты не найдены.</p>
+        <p class="news-empty hidden" id="store-empty" data-i18n="store_empty">??????? ?? ???????.</p>
       </div>
       <!-- Сторона «Игра» -->
       <div id="main-pane-game" class="game-view">
