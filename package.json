@@ -36,7 +36,12 @@
         ],
         "win": {
             "target": "nsis",
-            "icon": "assets/iconClient.ico"
+            "icon": "assets/iconClient.ico",
+            "signAndEditExecutable": true,
+            "signtoolOptions": {
+                "sign": "./tools/eb-sign.js",
+                "signingHashAlgorithms": ["sha256"]
+            }
         },
         "nsis": {
             "oneClick": false,
