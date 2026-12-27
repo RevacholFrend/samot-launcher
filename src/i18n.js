@@ -337,6 +337,7 @@
   function setPref(v) {
     try { localStorage.setItem(STORAGE_KEY, v); } catch (e) {}
     apply();
+    if (typeof window.SAMOT_DOCS_FILL === 'function') window.SAMOT_DOCS_FILL();
   }
   function resolve() {
     const p = getPref();
@@ -418,6 +419,7 @@
 
   function init() {
     apply();
+    if (typeof window.SAMOT_DOCS_FILL === 'function') window.SAMOT_DOCS_FILL();
     document.querySelectorAll('.lang-flag').forEach(function (b) {
       b.addEventListener('click', function () { setPref(b.dataset.lang); });
     });
