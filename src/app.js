@@ -252,11 +252,11 @@ function timeAgo(iso) {
   if (days <= 0) return currentLang === 'en' ? 'today' : 'сегодня';
   if (days === 1) return currentLang === 'en' ? 'yesterday' : 'вчера';
   if (days < 30) return currentLang === 'en' ? `${days}d ago` : `${days} дн. назад`;
-  return d.toLocaleDateString(currentLang === 'en' ? 'en-US' : 'ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+  return d.toLocaleDateString(currentLang === 'en' ? 'en-US' : (window.SAMOT_I18N && window.SAMOT_I18N.locale ? window.SAMOT_I18N.locale() : 'ru-RU'), { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
 function timeNow() {
-  return new Date().toLocaleTimeString(currentLang === 'en' ? 'en-US' : 'ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return new Date().toLocaleTimeString(currentLang === 'en' ? 'en-US' : (window.SAMOT_I18N && window.SAMOT_I18N.locale ? window.SAMOT_I18N.locale() : 'ru-RU'), { hour: '2-digit', minute: '2-digit' });
 }
 
 function cmpSemver(a, b) {
@@ -1445,10 +1445,10 @@ function renderActionButton() {
   const activateAt = state.settings.release_activate_at;
   if (activateAt && new Date(activateAt) > new Date()) {
     const d = new Date(activateAt);
-    btn.textContent = 'Новый релиз — ' + d.toLocaleDateString('ru-RU', { day: '2-digit', month: 'long' });
+    btn.textContent = 'Новый релиз — ' + d.toLocaleDateString((window.SAMOT_I18N && window.SAMOT_I18N.locale ? window.SAMOT_I18N.locale() : 'ru-RU'), { day: '2-digit', month: 'long' });
     btn.disabled = true;
     btn.dataset.mode = 'wait';
-    $('#install-info').textContent = 'Скачивание откроется ' + d.toLocaleString('ru-RU');
+    $('#install-info').textContent = 'Скачивание откроется ' + d.toLocaleString((window.SAMOT_I18N && window.SAMOT_I18N.locale ? window.SAMOT_I18N.locale() : 'ru-RU'));
     return;
   }
   btn.disabled = false;
@@ -1463,7 +1463,7 @@ function renderActionButton() {
     btn.dataset.mode = 'play';
     $('#install-info').textContent = currentLang === 'en'
       ? `Installed v${v}`
-      : `Установлена версия ${v} · скачано ${new Date(state.install.downloadedAt || Date.now()).toLocaleDateString('ru-RU')}`;
+      : `Установлена версия ${v} · скачано ${new Date(state.install.downloadedAt || Date.now()).toLocaleDateString((window.SAMOT_I18N && window.SAMOT_I18N.locale ? window.SAMOT_I18N.locale() : 'ru-RU'))}`;
   } else if (state.install.installed) {
     btn.textContent = `${t('update_to')} v${v}`;
     btn.dataset.mode = 'download';
@@ -1957,9 +1957,10 @@ function formatBanRemaining(until) {
   const days = Math.floor(totalMin / 1440);
   const hours = Math.floor((totalMin % 1440) / 60);
   const mins = totalMin % 60;
-  if (days > 0) return days + 'д ' + hours + 'ч';
-  if (hours > 0) return hours + 'ч ' + mins + 'м';
-  return mins + ' мин';
+  const en = window.SAMOT_I18N && window.SAMOT_I18N.locale && window.SAMOT_I18N.locale() === 'en-US';
+  if (days > 0) return days + (en ? 'd ' : 'д ') + hours + (en ? 'h' : 'ч');
+  if (hours > 0) return hours + (en ? 'h ' : 'ч ') + mins + (en ? 'm' : 'м');
+  return mins + (en ? ' min' : ' мин');
 }
 
 function showBanScreen(ban) {
@@ -1967,7 +1968,7 @@ function showBanScreen(ban) {
   const until = ban && ban.banned_until ? new Date(ban.banned_until) : null;
   $('#ban-screen-reason').textContent = (ban?.reason || '').trim() || 'Причина не указана';
   $('#ban-screen-until').textContent = until && !isNaN(until.getTime())
-    ? until.toLocaleString('ru-RU') + ' (осталось: ' + formatBanRemaining(until) + ')'
+    ? until.toLocaleString((window.SAMOT_I18N && window.SAMOT_I18N.locale ? window.SAMOT_I18N.locale() : 'ru-RU')) + ' (осталось: ' + formatBanRemaining(until) + ')'
     : '—';
   mainScreen.classList.add('hidden');
   authScreen.classList.add('hidden');
@@ -2501,7 +2502,7 @@ function renderWarningBanner(list) {
     return;
   }
   const projectName = w.project_name || 'Проект';
-  const until = new Date(w.warned_until).toLocaleDateString('ru-RU', { day: '2-digit', month: 'short', year: 'numeric' });
+  const until = new Date(w.warned_until).toLocaleDateString((window.SAMOT_I18N && window.SAMOT_I18N.locale ? window.SAMOT_I18N.locale() : 'ru-RU'), { day: '2-digit', month: 'short', year: 'numeric' });
   $('#warning-banner-project').textContent = projectName + ' (до ' + until + ')';
   banner.classList.remove('hidden');
   banner.dataset.id = String(w.id);
@@ -2516,7 +2517,7 @@ $('#btn-warning-detail')?.addEventListener('click', () => {
   if (!banner || !modal) return;
   $('#warning-modal-project').textContent = banner.dataset.project || '—';
   $('#warning-modal-reason').textContent = banner.dataset.reason || '—';
-  $('#warning-modal-until').textContent = banner.dataset.until ? new Date(banner.dataset.until).toLocaleString('ru-RU') : '—';
+  $('#warning-modal-until').textContent = banner.dataset.until ? new Date(banner.dataset.until).toLocaleString((window.SAMOT_I18N && window.SAMOT_I18N.locale ? window.SAMOT_I18N.locale() : 'ru-RU')) : '—';
   modal.classList.remove('hidden');
 });
 $('#warning-modal-close')?.addEventListener('click', () => $('#warning-modal').classList.add('hidden'));
