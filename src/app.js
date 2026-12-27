@@ -167,6 +167,31 @@ function detectSystemLang() {
 function resolveLang(pref) {
   return pref === 'ru' || pref === 'en' ? pref : detectSystemLang();
 }
+// ---------- Локализация новостей (JSONB translations) ----------
+function localizeNews(n) {
+  if (!n) return n;
+  const tr = (n.translations && typeof n.translations === 'object' && n.translations[currentLang]) || {};
+  return {
+    ...n,
+    title: tr.title || n.title,
+    tag: tr.tag || n.tag,
+    excerpt: tr.excerpt !== undefined ? (tr.excerpt || n.excerpt) : n.excerpt,
+    body: tr.body || n.body,
+    tagline: tr.tagline || n.tagline,
+  };
+}
+function applyNewsLanguage() {
+  state.news = (state.newsRaw || []).map(localizeNews);
+  state.homeNews = (state.homeNewsRaw || []).map(localizeNews);
+  state.homeSlides = (state.homeSlidesRaw || []).map((s) => {
+    if (s.kind !== 'news' || !s.news) return s;
+    const n = localizeNews(s.news);
+    return { ...s, news: n, name: n.title, tagline: n.excerpt || '' };
+  });
+  try { if ($('#news-list')) renderNewsList(); } catch {}
+  try { if ($('#home-news-list')) renderHomeNews(); } catch {}
+}
+
 function applyI18n(lang) {
   currentLangPref = (lang === 'ru' || lang === 'en' || lang === 'system') ? lang : 'system';
   currentLang = resolveLang(currentLangPref);
@@ -177,6 +202,7 @@ function applyI18n(lang) {
   const sel = $('#set-lang');
   if (sel) sel.value = currentLangPref;
   try { localStorage.setItem('samot_lang_pref', currentLangPref); } catch {}
+  applyNewsLanguage();
   refreshDynamicTexts();
 }
 
@@ -326,6 +352,9 @@ const state = {
   storeSearch: '',
   settings: {},
   news: [],
+  newsRaw: [],
+  homeNewsRaw: [],
+  homeSlidesRaw: [],
   installByProject: {},
   liveProgress: null,
   install: { installed: false, version: null, path: null },
@@ -556,6 +585,8 @@ async function loadHomeData() {
     const banner = 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1920&q=80';
     state.homeSlides = state.projects.map((p) => ({ id: p.id, name: p.name, tagline: p.tagline || '', cfg: {}, banner, ctaKind: 'project' }));
     state.homeNews = (DEMO_DATA.news || []).slice(0, 3);
+    state.homeSlidesRaw = state.homeSlides.slice();
+    state.homeNewsRaw = state.homeNews.slice();
     return;
   }
   try {
@@ -622,6 +653,9 @@ async function loadHomeData() {
       .order('published_at', { ascending: false })
       .limit(8);
     if (!nErr) state.homeNews = news || [];
+    state.homeSlidesRaw = state.homeSlides.slice();
+    state.homeNewsRaw = state.homeNews.slice();
+    applyNewsLanguage();
   } catch { /* тихо: Главная останется пустой */ }
 }
 
@@ -1208,7 +1242,8 @@ async function loadAll() {
     if (DEMO_USER) {
       // демо: сервер не опрашиваем — берём из DEMO_DATA
       state.settings = { ...DEMO_DATA.settings };
-      state.news = [...DEMO_DATA.news];
+      state.newsRaw = [...DEMO_DATA.news];
+      applyNewsLanguage();
     } else {
       // кэш есть в localStorage — используем при сомнениях
       const cached = readCache(state.project.id);
@@ -1221,7 +1256,8 @@ async function loadAll() {
         state.offline = true;
       }
       if (!results[1] && cached?.news) {
-        state.news = [...cached.news];
+        state.newsRaw = [...cached.news];
+        applyNewsLanguage();
         state.offline = true;
       }
     }
@@ -1276,7 +1312,8 @@ async function loadNews(pid) {
     setNewsStatus(t('news_error'));
     return false;
   }
-  state.news = data || [];
+  state.newsRaw = data || [];
+  applyNewsLanguage();
   setNewsStatus(`${t('news_updated')} · ${timeNow()}`);
   return true;
 }
@@ -2062,7 +2099,7 @@ $('#btn-delete-account')?.addEventListener('click', async () => {
     toast('Аккаунт удалён. Выходим…');
     try { await sb.auth.signOut(); } catch {}
     try { localStorage.clear(); } catch { /* игнорируем */ }
-    state.user = null; state.settings = {}; state.news = []; state.project = null;
+    state.user = null; state.settings = {}; state.news = []; state.newsRaw = []; state.project = null;
     mainScreen.classList.add('hidden');
     $('#settings-panel').classList.add('hidden');
     $('#consent-modal')?.classList.add('hidden');
@@ -2077,7 +2114,7 @@ $('#btn-delete-account')?.addEventListener('click', async () => {
 
 $('#btn-ban-logout')?.addEventListener('click', async () => {
   try { await sb.auth.signOut(); } catch {}
-  state.user = null; state.settings = {}; state.news = []; state.project = null;
+  state.user = null; state.settings = {}; state.news = []; state.newsRaw = []; state.project = null;
   hideBanScreen();
   mainScreen.classList.add('hidden');
   authScreen.classList.remove('hidden');
@@ -2325,7 +2362,8 @@ async function enterDemoMode() {
   localStorage.setItem(SELECTED_KEY, String(state.project.id));
 
   state.settings = { ...DEMO_DATA.settings };
-  state.news = [...DEMO_DATA.news];
+  state.newsRaw = [...DEMO_DATA.news];
+  applyNewsLanguage();
 
   renderNewsList();
   renderGamePanel();

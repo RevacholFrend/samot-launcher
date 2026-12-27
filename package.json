@@ -1,6 +1,6 @@
 {
     "name": "samot-launcher",
-    "version": "1.0.25",
+    "version": "1.0.26",
     "description": "SAMOT Launcher вЂ” РґРµСЃРєС‚РѕРїРЅС‹Р№ Р»Р°СѓРЅС‡РµСЂ РёРіСЂ Рё РџРћ Рё РџРћ: РЅРѕРІРѕСЃС‚Рё, Р±Р°РЅРЅРµСЂС‹, СѓСЃС‚Р°РЅРѕРІРєР°/РѕР±РЅРѕРІР»РµРЅРёРµ (Electron + Supabase)",
     "main": "main.js",
     "license": "MIT",
