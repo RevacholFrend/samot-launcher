@@ -339,6 +339,7 @@
     apply();
     if (typeof window.SAMOT_DOCS_FILL === 'function') window.SAMOT_DOCS_FILL();
     if (typeof window.SAMOT_DOCS_FILL === 'function') window.SAMOT_DOCS_FILL();
+    if (typeof window.SAMOT_DOCS_FILL === 'function') window.SAMOT_DOCS_FILL();
   }
   function resolve() {
     const p = getPref();
@@ -420,6 +421,7 @@
 
   function init() {
     apply();
+    if (typeof window.SAMOT_DOCS_FILL === 'function') window.SAMOT_DOCS_FILL();
     if (typeof window.SAMOT_DOCS_FILL === 'function') window.SAMOT_DOCS_FILL();
     if (typeof window.SAMOT_DOCS_FILL === 'function') window.SAMOT_DOCS_FILL();
     document.querySelectorAll('.lang-flag').forEach(function (b) {
